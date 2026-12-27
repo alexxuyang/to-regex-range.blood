@@ -1,0 +1,58 @@
+namespace regex_range
+
+priv struct Entry {
+    a: i64
+    b: i64
+    opts: Options
+    text: str
+}
+
+/// Caller-owned, bounded FIFO cache for integer ranges. Keys preserve order
+/// because adjacent ranges are rendered in the order supplied by the caller.
+pub struct Cache {
+    priv items: Vec<Entry> = Vec.new()
+    priv recent: u64 = 0
+    priv next: u64 = 0
+}
+
+pub fn Cache.new() -> Cache { Cache {} }
+
+pub fn Cache.len(c: Cache) -> u64 { c.items.len() }
+
+pub fn Cache.clear(mut c: Cache) {
+    c.items = Vec.new()
+    c.recent = 0
+    c.next = 0
+}
+
+pub fn Cache.generate(mut c: Cache, a: i64, b: i64) -> str {
+    c.generate_with(a, b, Options {})
+}
+
+pub fn Cache.generate_with(mut c: Cache, a: i64, b: i64, opts: Options) -> str {
+    let n = c.items.len()
+    if n > 0 {
+        let last = c.recent
+        if c.items[last].a == a && c.items[last].b == b && c.items[last].opts == opts {
+            return c.items[last].text.clone()
+        }
+        for i in 0..n {
+            if i != last && c.items[i].a == a && c.items[i].b == b && c.items[i].opts == opts {
+                c.recent = i
+                return c.items[i].text.clone()
+            }
+        }
+    }
+    let text = generate_with(a, b, opts)
+    let entry = Entry { a: a, b: b, opts: opts, text: text.clone() }
+    if n < 16 {
+        c.items.push(move entry)
+        c.recent = n
+    } else {
+        let slot = c.next
+        c.items[slot] = move entry
+        c.recent = slot
+        c.next = (slot + 1) % 16
+    }
+    move text
+}

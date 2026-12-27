@@ -1,0 +1,43 @@
+namespace consumer
+
+test "all small signed ranges with both endpoint orders" {
+    for i in 0..25u64 {
+        for j in 0..25u64 {
+            let a = i.to_i64() - 12
+            let b = j.to_i64() - 12
+            let re = regex.Matcher.compile(regex_range.generate(a, b), regex.CompileOptions {})?
+            for k in 0..31u64 {
+                let n = k.to_i64() - 15
+                assert re.matches("${n}") == ((a <= n && n <= b) || (b <= n && n <= a))
+            }
+            assert !re.matches("-0")
+            assert !re.matches("01")
+        }
+    }
+}
+
+test "strict zeros and signs" {
+    let pat = regex_range.from_strings("-010", "012", regex_range.Options { strict_zeros: true })?
+    let re = regex.Matcher.compile(pat, regex.CompileOptions {})?
+    for value in ["-010", "-009", "000", "012"] { assert re.matches(value) }
+    for value in ["-011", "-000", "-10", "12", "0012", "013"] { assert !re.matches(value) }
+}
+
+test "signed boundaries" {
+    let pat = regex_range.generate(std.i64.MIN, std.i64.MAX)
+    let re = regex.Matcher.compile(pat, regex.CompileOptions { budget: .Runtime })?
+    for value in ["-9223372036854775808", "9223372036854775807", "0", "10", "-1000000"] { assert re.matches(value) }
+    for value in ["-9223372036854775809", "9223372036854775808", "-0", "000"] { assert !re.matches(value) }
+}
+
+test "decimal boundaries and non-aligned intervals" {
+    for i in 0..80u64 {
+        let a = ((i * 3917) % 17001).to_i64() - 8500
+        let b = ((i * 7919) % 22001).to_i64() - 11000
+        let re = regex.Matcher.compile(regex_range.generate(a, b), regex.CompileOptions {})?
+        for j in 0..257u64 {
+            let n = ((j * 9301) % 24001).to_i64() - 12000
+            assert re.matches("${n}") == ((a <= n && n <= b) || (b <= n && n <= a))
+        }
+    }
+}

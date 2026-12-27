@@ -1,0 +1,116 @@
+# to-regex-range.blood
+
+English · [简体中文](README.zh-CN.md) · [v0.1.0](https://github.com/alexxuyang/to-regex-range.blood/releases/tag/v0.1.0) · [MIT](LICENSE)
+
+Generate a compact regex fragment for an inclusive range of decimal integers. Use it to match numbered files, validate port numbers or build a larger pattern. The library splits ranges at decimal boundaries without enumerating the integers. Pure Blood, no runtime dependencies or host capabilities.
+
+## Quick start
+
+Run this in your Blood project. Both the package and the namespace are named `regex_range`.
+
+```sh
+blood pkg add github:alexxuyang/to-regex-range.blood@v0.1.0 --name regex_range
+```
+
+Save the example in your source directory, adjust the namespace and run `blood test`.
+
+```blood
+namespace app
+
+test "numbers and file IDs" {
+    assert regex_range.generate(1, 100) == "(?:[1-9]|[1-9][0-9]|100)"
+    let opts = regex_range.Options { strict_zeros: true }
+    assert regex_range.from_strings("001", "012", opts)? == "(?:00[1-9]|01[0-2])"
+}
+```
+
+The second pattern accepts `001` through `012`, excluding `1`, `013` and `0001` when matching the whole input. The generated source has **no anchors**. To validate a complete string, use the official regex package’s `Matcher.matches`. See the [engine tests](tools/engine_tests.blood.in).
+
+## API and options
+
+- `generate(a, b)` accepts two signed 64-bit integers in either order, including both endpoints.
+- `generate_with(a, b, opts)` applies the options below.
+- `from_strings(a, b, opts)` accepts ASCII digits with an optional minus sign. Invalid syntax raises `std.Malformed` and values outside i64 raise `std.Overflow`. Negative zero becomes zero.
+
+| Option | Default | Effect |
+|---|---|---|
+| `wrap` | `true` | Group alternatives with `(?:…)`. If disabled, group the fragment yourself before concatenating it. |
+| `capture` | `false` | Use a capturing group even if wrapping is off. Equal unpadded bounds always produce a literal. |
+| `shorthand` | `false` | Use `\d` for unrestricted digits. Some engines also match non-ASCII digits. |
+| `strict_zeros` | `false` | Require the full width of padded string inputs. |
+
+If either string has leading zeros, the wider digit count applies to both bounds, excluding the sign. Padding is optional up to that width by default. Unlike npm 5.0.1, the same width rule applies to reversed, negative, equal and adjacent endpoints. Very wide padding may exceed the regex engine’s repetition limit.
+
+## Repeated requests
+
+```blood
+namespace app
+
+test "caller-owned cache" {
+    let cache = regex_range.Cache.new()
+    assert cache.generate(1, 9) == "[1-9]"
+    assert cache.generate(1, 9) == "[1-9]"
+    assert cache.len() == 1
+    cache.clear()
+}
+```
+
+Reuse one cache across calls. It checks the most recent match first and evicts the oldest insertion after 16 entries. Endpoint order and options are part of the key. Use `cache.generate_with(a, b, opts)` for custom options. Returned strings are independent. For distinct inputs, call `generate` directly to avoid cache overhead. String inputs bypass the cache.
+
+## Performance vs npm and Rust
+
+On an Apple M1 Max (macOS arm64), Blood’s optional cache was faster than npm in all 15 cases. Both Rust crates were faster on the first call. For repeated port ranges, caching reduced Blood’s median from **202.80 ns to 15.79 ns**.
+
+Median **ns per call**, lower is better. Bold marks the fastest result in each row. These measurements cover regex generation and retrieval only. They exclude process startup, imports, regex compilation and matching.
+
+- Blood 0.0.25 Release uses `generate` (direct) or `Cache.generate` (cache).
+- Node.js 24.19.0 runs [to-regex-range 5.0.1](https://www.npmjs.com/package/to-regex-range/v/5.0.1) with its default cache.
+- Rust 1.82.0 `-O` runs [to-regex-range 0.1.1](https://crates.io/crates/to-regex-range/0.1.1) on integers without a cache and [regex-range 0.2.0](https://crates.io/crates/regex-range/0.2.0) on prepared strings with its global cache.
+
+### First call and distinct ranges
+
+| Case | Blood direct | Blood cache | npm | Rust integer | Rust string |
+|---|---:|---:|---:|---:|---:|
+| First call | 44416.50 | 45959.00 | 416354.00 | **17666.00** | 23563.00 |
+| Ports | **201.38** | 234.78 | 2958.90 | 3290.20 | 3408.37 |
+| Negative | **124.15** | 167.16 | 1746.13 | 1802.94 | 1939.45 |
+| Across zero | **265.06** | 295.45 | 4228.88 | 4121.26 | 4552.33 |
+| Million | **173.58** | 211.96 | 2728.03 | 3189.25 | 3462.28 |
+| Large | **712.57** | 756.84 | 11052.98 | 9677.57 | 9451.62 |
+
+### Repeated ranges
+
+| Case | Blood direct | Blood cache | npm | Rust integer | Rust string |
+|---|---:|---:|---:|---:|---:|
+| 8 keys | 202.54 | **18.89** | 198.57 | 3385.56 | 179.65 |
+| Equal | 11.52 | **3.75** | 8.41 | 24.01 | 25.69 |
+| Adjacent | 33.24 | **3.74** | 174.11 | 68.36 | 170.79 |
+| Single digit | 40.22 | **3.61** | 163.50 | 454.41 | 173.23 |
+| Negative | 123.16 | **18.37** | 183.15 | 1781.17 | 191.00 |
+| Ports | 202.80 | **15.79** | 176.59 | 3428.95 | 176.83 |
+| Across zero | 178.24 | **14.38** | 177.71 | 3381.06 | 184.65 |
+| Million | 108.26 | **14.38** | 173.49 | 2520.51 | 181.96 |
+| Large | 716.52 | **21.57** | 198.47 | 9260.88 | 267.75 |
+
+The first call covers 42 fresh processes per implementation for 1–65535. Other rows report the median of 90 batch averages across two runs after 30 warm-up batches per process. Distinct batches start empty with 512 different ranges. Repeated batches make 4,096 calls after warming one or eight keys. The harness checks exact output against npm. These figures apply to this machine and workload.
+
+[Method and reproduction commands](benchmarks/README.md) · [Run 1](benchmarks/optimized-1.json) · [Run 2](benchmarks/optimized-2.json)
+
+## Verification
+
+From the library root, run the following checks. The optional engine test requires the official Blood source tree. The npm comparison checks 1,875 unpadded integer cases across three option sets.
+
+```sh
+blood check
+blood lint
+blood test
+blood test --release
+sh tools/engine.sh /path/to/blood/pkg/regex
+tmp=$(mktemp -d)
+npm install --prefix "$tmp" --ignore-scripts --no-audit --no-fund to-regex-range@5.0.1
+node tools/compare.mjs "$tmp/node_modules/to-regex-range"
+```
+
+## License
+
+[MIT](LICENSE). Algorithm adapted from [micromatch/to-regex-range](https://github.com/micromatch/to-regex-range). See the [upstream MIT notice](tools/LICENSE.to-regex-range).

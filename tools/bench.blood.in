@@ -1,0 +1,41 @@
+namespace probe
+
+fn batch(a: i64, b: i64, delta: i64, n: u64, keys: u64) -> (u64, u64) {
+    let sum = 0u64
+    let cache = regex_range.Cache.new()
+    // WARM
+    let t = std.perf.now_ns()
+    for i in 0..n {
+        let result = regex_range.generate(a, b + delta * (i % keys).to_i64())
+        let bytes: [u8] = result
+        sum += bytes.len
+    }
+    (std.perf.now_ns() - t, sum)
+}
+
+fn run(id: u64, a: i64, b: i64, delta: i64, n: u64, keys: u64) needs { std.sys.Stdio } {
+    for i in 0..45u64 {
+        let (time, sum) = batch(a, b, delta, n, keys)
+        if i >= 30 { std.sys.Stdio.eprintln("sample $id $time $sum") }
+    }
+    let cache = regex_range.Cache.new()
+    // WARM
+    for i in 0..keys {
+        let pat = regex_range.generate(a, b + delta * (i % keys).to_i64())
+        std.sys.Stdio.eprintln("pattern $id $pat")
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio, std.sys.SystemEnv } {
+        let cache = regex_range.Cache.new()
+        let t = std.perf.now_ns()
+        let first = regex_range.generate(1, 65535)
+        let ns = std.perf.now_ns() - t
+        std.sys.Stdio.eprintln("first $ns $first")
+        if std.sys.Env.var("FULL").is_some() {
+            // CASES
+        }
+        0u8
+    }
+}
