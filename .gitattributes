@@ -1,0 +1,6 @@
+# Count Blood sources when Linguist supports the language.
+*.blood linguist-language=Blood linguist-detectable=true
+
+# Exclude development tools and benchmark fixtures from language statistics.
+tools/** linguist-detectable=false
+benchmarks/** linguist-detectable=false
