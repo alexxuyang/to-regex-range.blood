@@ -1,5 +1,7 @@
 # to-regex-range.blood
 
+[![CI](https://github.com/alexxuyang/to-regex-range.blood/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexxuyang/to-regex-range.blood/actions/workflows/ci.yml)
+
 [English](README.md) · 简体中文 · [v0.1.0](https://github.com/alexxuyang/to-regex-range.blood/releases/tag/v0.1.0) · [MIT](LICENSE)
 
 用纯 Blood 将十进制整数闭区间转换为正则表达式片段，可用于匹配带编号的文件、校验端口号或拼接更大的模式。生成器按十进制边界拆分区间，无需逐个枚举整数。没有运行时依赖，也无需申请系统能力。

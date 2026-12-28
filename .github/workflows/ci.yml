@@ -1,0 +1,87 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event.repository.private == false
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            asset: blood-0.0.25-linux-x86_64.tar.gz
+            sha256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+          - runner: ubuntu-24.04-arm
+            asset: blood-0.0.25-linux-arm64.tar.gz
+            sha256: 68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
+          - runner: macos-15
+            asset: blood-0.0.25-macos-arm64.tar.gz
+            sha256: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
+          - runner: windows-2025
+            asset: blood-0.0.25-windows-x86_64.zip
+            sha256: 5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install verified Blood 0.0.25
+        shell: python
+        env:
+          ASSET: ${{ matrix.asset }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          import hashlib, os, pathlib, subprocess, zipfile
+          temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          root = temp / "blood-sdk"
+          root.mkdir()
+          archive = temp / os.environ["ASSET"]
+          url = "https://github.com/anomalyco/blood/releases/download/v0.0.25/" + archive.name
+          subprocess.run(["curl", "-fsSL", "--retry", "4", "-o", str(archive), url], check=True)
+          if hashlib.sha256(archive.read_bytes()).hexdigest() != os.environ["SHA256"]:
+              raise RuntimeError("Blood archive checksum mismatch")
+          if archive.suffix == ".zip":
+              with zipfile.ZipFile(archive) as z:
+                  z.extractall(root)
+              exe = next(root.rglob("blood.exe"))
+          else:
+              subprocess.run(["tar", "-xzf", str(archive), "-C", str(root)], check=True)
+              exe = next(p for p in root.rglob("blood") if p.is_file())
+          subprocess.run([str(exe), "--version"], check=True)
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
+              print(exe.parent, file=paths)
+
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: blood test --release
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Compare with npm
+        if: matrix.runner == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          npm install --prefix "$work" --ignore-scripts --no-audit --no-fund to-regex-range@5.0.1
+          node tools/compare.mjs "$work/node_modules/to-regex-range"
