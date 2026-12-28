@@ -1,0 +1,53 @@
+name: Benchmark
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 19 * * 0' # Sunday UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install verified Blood 0.0.25
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 4 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz
+          echo '0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz' | sha256sum -c -
+          mkdir sdk
+          tar -xzf blood.tar.gz -C sdk
+          exe=$(find "$RUNNER_TEMP/sdk" -type f -name blood -print -quit)
+          "$exe" --version
+          dirname "$exe" >> "$GITHUB_PATH"
+
+      - name: Run benchmark and verify results
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          npm install --prefix "$work" --ignore-scripts --no-audit --no-fund to-regex-range@5.0.1
+          curl -fsSL --retry 4 https://static.crates.io/crates/to-regex-range/to-regex-range-0.1.1.crate -o "$work/lib.crate"
+          echo "2f88b438b6bc5e79bdf5e386b0d43e1a14440009d3df3aa77898590a4bc1cec3  $work/lib.crate" | sha256sum -c -
+          tar -xzf "$work/lib.crate" -C "$work"
+          curl -fsSL --retry 4 https://static.crates.io/crates/regex-range/regex-range-0.2.0.crate -o "$work/lib.crate"
+          echo "37c47ea8768ea6ee168dc9c39be54afc96f0e39e33912fa8065ea47f017c9d99  $work/lib.crate" | sha256sum -c -
+          tar -xzf "$work/lib.crate" -C "$work"
+          node tools/bench.mjs "$work/node_modules/to-regex-range" "$work" > "$work/results.json"
+          node tools/benchmark-summary.mjs "$work/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
