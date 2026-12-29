@@ -1,5 +1,7 @@
 # to-regex-range.blood
 
+[![BloodPkg](https://bloodpkg.org/badge/alexxuyang/to-regex-range.blood.svg)](https://bloodpkg.org/pkg/alexxuyang/to-regex-range.blood/)
+
 [![CI](https://github.com/alexxuyang/to-regex-range.blood/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexxuyang/to-regex-range.blood/actions/workflows/ci.yml)
 
 English · [简体中文](README.zh-CN.md) · [v0.1.0](https://github.com/alexxuyang/to-regex-range.blood/releases/tag/v0.1.0) · [MIT](LICENSE)
