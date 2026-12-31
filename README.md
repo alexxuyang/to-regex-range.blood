@@ -6,6 +6,8 @@ English · [简体中文](README.zh-CN.md) · [v0.1.0](https://github.com/alexxu
 
 Generate a compact regex fragment for an inclusive range of decimal integers. Use it to match numbered files, validate port numbers or build a larger pattern. The library splits ranges at decimal boundaries without enumerating the integers. Pure Blood, no runtime dependencies or host capabilities.
 
+Cross-platform CI and weekly benchmarks use Blood 0.0.28. Select `compare_025` when running Benchmark manually to compare with 0.0.25 on the same Linux x64 runner.
+
 ## Quick start
 
 Run this in your Blood project. Both the package and the namespace are named `regex_range`.

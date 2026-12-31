@@ -1,6 +1,11 @@
 name: Benchmark
 on:
   workflow_dispatch:
+    inputs:
+      compare_025:
+        description: Compare with Blood 0.0.25 on the same runner
+        type: boolean
+        default: false
   schedule:
     - cron: '47 19 * * 0' # Sunday UTC
 
@@ -26,12 +31,12 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Install verified Blood 0.0.25
+      - name: Install verified Blood 0.0.28
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 4 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz
-          echo '0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz' | sha256sum -c -
+          curl -fsSL --retry 4 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o blood.tar.gz
+          echo '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tar.gz' | sha256sum -c -
           mkdir sdk
           tar -xzf blood.tar.gz -C sdk
           exe=$(find "$RUNNER_TEMP/sdk" -type f -name blood -print -quit)
@@ -49,5 +54,21 @@ jobs:
           curl -fsSL --retry 4 https://static.crates.io/crates/regex-range/regex-range-0.2.0.crate -o "$work/lib.crate"
           echo "37c47ea8768ea6ee168dc9c39be54afc96f0e39e33912fa8065ea47f017c9d99  $work/lib.crate" | sha256sum -c -
           tar -xzf "$work/lib.crate" -C "$work"
-          node tools/bench.mjs "$work/node_modules/to-regex-range" "$work" > "$work/results.json"
-          node tools/benchmark-summary.mjs "$work/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          run_suite() (
+            set -euo pipefail
+            blood --version
+            node tools/bench.mjs "$work/node_modules/to-regex-range" "$work" > "$work/results.json"
+            node tools/benchmark-summary.mjs "$work/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          )
+          run_suite
+
+          if [[ "${{ inputs.compare_025 }}" == "true" ]]; then
+            base="$RUNNER_TEMP/baseline"
+            mkdir "$base"
+            curl -fsSL --retry 4 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o "$base/blood.tar.gz"
+            echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $base/blood.tar.gz" | sha256sum -c -
+            tar -xzf "$base/blood.tar.gz" -C "$base"
+            exe=$(find "$base" -type f -name blood -print -quit)
+            test -x "$exe"
+            PATH="$(dirname "$exe"):$PATH" run_suite
+          fi
