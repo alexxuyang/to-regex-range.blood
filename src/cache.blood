@@ -3,7 +3,7 @@ namespace regex_range
 priv struct Entry {
     a: i64
     b: i64
-    opts: Options
+    flags: u8
     text: str
 }
 
@@ -11,6 +11,8 @@ priv struct Entry {
 /// because adjacent ranges are rendered in the order supplied by the caller.
 pub struct Cache {
     priv items: Vec<Entry> = Vec.new()
+    // One bit per FIFO slot. A bucket narrows the search, never replaces key equality.
+    priv buckets: [u16; 16] = [0; 16]
     priv recent: u64 = 0
     priv next: u64 = 0
 }
@@ -21,38 +23,74 @@ pub fn Cache.len(c: Cache) -> u64 { c.items.len() }
 
 pub fn Cache.clear(mut c: Cache) {
     c.items = Vec.new()
+    c.buckets = [0; 16]
     c.recent = 0
     c.next = 0
 }
 
+@inline(always)
 pub fn Cache.generate(mut c: Cache, a: i64, b: i64) -> str {
     c.generate_with(a, b, Options {})
 }
 
+@inline(always)
+priv fn option_bits(opts: Options) -> u8 {
+    let flags = 0u8
+    if opts.wrap { flags += 1 }
+    if opts.capture { flags += 2 }
+    if opts.shorthand { flags += 4 }
+    if opts.strict_zeros { flags += 8 }
+    flags
+}
+
+@inline(always)
+priv fn bucket_for(a: i64, b: i64) -> u64 {
+    ((a ^ b) & 15).to_u64()
+}
+
+@inline(always)
+priv fn matches(e: Entry, a: i64, b: i64, flags: u8) -> bool {
+    e.b == b && e.a == a && e.flags == flags
+}
+
+@inline(always)
 pub fn Cache.generate_with(mut c: Cache, a: i64, b: i64, opts: Options) -> str {
     let n = c.items.len()
+    let flags = option_bits(opts)
     if n > 0 {
         let last = c.recent
-        if c.items[last].a == a && c.items[last].b == b && c.items[last].opts == opts {
+        if matches(c.items[last], a, b, flags) {
             return c.items[last].text.clone()
         }
-        for i in 0..n {
-            if i != last && c.items[i].a == a && c.items[i].b == b && c.items[i].opts == opts {
+        let candidates = c.buckets[bucket_for(a, b)]
+        while candidates != 0 {
+            let i = candidates.to_u64().trailing_zeros()
+            if matches(c.items[i], a, b, flags) {
                 c.recent = i
                 return c.items[i].text.clone()
             }
+            candidates = candidates & (candidates - 1)
         }
     }
+    insert_range(mut c, a, b, opts)
+}
+
+priv fn insert_range(mut c: Cache, a: i64, b: i64, opts: Options) -> str {
+    let n = c.items.len()
     let text = generate_with(a, b, opts)
-    let entry = Entry { a: a, b: b, opts: opts, text: text.clone() }
+    let entry = Entry { a: a, b: b, flags: option_bits(opts), text: text.clone() }
     if n < 16 {
         c.items.push(move entry)
         c.recent = n
     } else {
         let slot = c.next
+        let old = bucket_for(c.items[slot].a, c.items[slot].b)
+        c.buckets[old] = c.buckets[old] ^ (1u16 << slot.to_u16())
         c.items[slot] = move entry
         c.recent = slot
         c.next = (slot + 1) % 16
     }
+    let bucket = bucket_for(a, b)
+    c.buckets[bucket] = c.buckets[bucket] | (1u16 << c.recent.to_u16())
     move text
 }

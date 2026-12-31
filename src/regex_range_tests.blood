@@ -69,3 +69,35 @@ test "cache eviction keeps entries bounded and results correct" {
     assert c.len() == 16
     assert c.generate(-1, 0) == "(?:-1|0)"
 }
+
+test "collisions, FIFO replacement and clear preserve cache keys" {
+    let c = Cache.new()
+    for i in 0i64..16i64 {
+        let end = 16 * i + 15
+        assert c.generate(-1, end) == generate(-1, end)
+    }
+    for i in 0i64..16i64 {
+        let end = 16 * (15 - i) + 15
+        assert c.generate(-1, end) == generate(-1, end)
+    }
+    for i in 0i64..32i64 {
+        assert c.generate(i, 200) == generate(i, 200)
+        assert c.generate(-1, 15) == generate(-1, 15)
+    }
+    c.clear()
+    assert c.generate(-1, 15) == generate(-1, 15)
+    assert c.len() == 1
+}
+
+test "all option combinations remain distinct on the same range" {
+    let c = Cache.new()
+    for pass in 0u64..2u64 {
+        for i in 0u64..16u64 {
+            let flags = if pass == 0 { i } else { 15 - i }
+            let opts = Options { wrap: (flags & 1) != 0, capture: (flags & 2) != 0,
+                shorthand: (flags & 4) != 0, strict_zeros: (flags & 8) != 0 }
+            assert c.generate_with(-200, 10000, opts) == generate_with(-200, 10000, opts)
+        }
+    }
+    assert c.len() == 16
+}
